@@ -5,7 +5,13 @@ Endpoints for the watchlist feature.
 """
 
 from flask import Blueprint, jsonify, request
-from services.watchlist_service import save_to_watchlist, get_watchlist
+from services.watchlist_service import (
+    add_to_watchlist,
+    remove_from_watchlist,
+    get_watchlist,
+    AlreadyInWatchlistError,
+    NotInWatchlistError,
+)
 from services.collection_service import FilmNotFoundError
 
 watchlist_bp = Blueprint("watchlist", __name__)
@@ -23,11 +29,29 @@ def add_film(user_id):
     """
     POST /watchlist/<user_id>/add
 
-    Body: { "film_id": <int> }
+    Body: { "film_id": <id>, "public": <bool> (optional) }
     """
     data = request.get_json()
     if not data or "film_id" not in data:
         return jsonify({"error": "film_id is required"}), 400
 
-    entry = save_to_watchlist(user_id=user_id, film_id=data["film_id"])
-    return jsonify(entry.to_dict()), 201
+    public = data.get("public", True)
+
+    try:
+        entry = add_to_watchlist(user_id=user_id, film_id=data["film_id"], public=public)
+        return jsonify(entry.to_dict()), 201
+    except FilmNotFoundError as e:
+        return jsonify({"error": str(e)}), 404
+    except AlreadyInWatchlistError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@watchlist_bp.route("/<user_id>/<film_id>", methods=["DELETE"])
+def remove_film(user_id, film_id):
+    """DELETE /watchlist/<user_id>/<film_id> — Remove a film from watchlist."""
+    try:
+        remove_from_watchlist(user_id=user_id, film_id=film_id)
+        return jsonify({"message": "Film removed from watchlist"}), 200
+    except NotInWatchlistError as e:
+        return jsonify({"error": str(e)}), 404
+
